@@ -1,0 +1,343 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>통장 내역 자동 분류</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a tool for a welfare-facility bookkeeper, shown to a client
+   IDEA a ruled cash ledger (현금출납부): every bank's statement lands on one ledger
+   PICTURE the intake strip: each bank's raw header chips flowing into one big classification figure
+   COLOUR white ground, ink #10131a, prussian #0b4f8a leads (세입/actions), carmine #c1121f marks 미분류/경고
+   TYPE IBM Plex Sans KR throughout, weights for contrast
+   LAYOUT laptop: title row, intake strip (files | result), ledger table with side panels; phone: stacked */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1217);--ink:light-dark(#10131a,#e8ebf0);--mute:light-dark(#5b6270,#9aa3b2);--rule:light-dark(#dfe3ea,#2a303a);--soft:light-dark(#f3f6fa,#171c24);--blue:light-dark(#0b4f8a,#6fb0ee);--blueSoft:light-dark(#e6eef7,#14263a);--red:light-dark(#c1121f,#ff6b74);--redSoft:light-dark(#fbe9ea,#3a1a1d);--ok:light-dark(#1d6b3a,#6fd39a)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.55 "IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:clamp(20px,3vw,40px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.1;letter-spacing:-.02em;margin:0 0 8px;font-weight:700}
+h2{font-size:18px;margin:0 0 12px;font-weight:700;letter-spacing:-.01em}
+.lede{color:var(--mute);margin:0;max-width:62ch}
+.top{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-end;justify-content:space-between}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+button,.file{font:inherit;font-weight:600;border-radius:8px;padding:10px 16px;border:1px solid var(--blue);background:var(--blue);color:var(--bg);cursor:pointer;min-height:44px;display:inline-flex;align-items:center}
+button.ghost,.file{background:transparent;color:var(--blue)}
+button:hover,.file:hover{filter:brightness(1.1)}
+button:focus-visible,.file:focus-within,select:focus-visible{outline:3px solid color-mix(in srgb,var(--blue) 40%,transparent);outline-offset:2px}
+.file input{position:absolute;width:1px;height:1px;opacity:0}
+.steps{display:flex;flex-wrap:wrap;gap:6px 18px;margin:18px 0 0;padding:0;list-style:none;color:var(--mute);font-size:14px}
+.steps li b{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--blueSoft);color:var(--blue);font-size:12px;margin-right:6px}
+.intake{background:var(--soft);border-block:1px solid var(--rule)}
+.strip{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:24px;align-items:stretch}
+.files{display:grid;gap:10px}
+.fcard{background:var(--bg);border:1px solid var(--rule);border-radius:10px;padding:12px 14px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;position:relative}
+.fcard::after{content:"";position:absolute;right:-25px;top:50%;width:24px;border-top:2px solid var(--blue)}
+.fname{font-weight:700}
+.fmeta{color:var(--mute);font-size:13px}
+.chips{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px}
+.chip{font-size:12px;border:1px solid var(--rule);border-radius:4px;padding:1px 6px;color:var(--mute);white-space:nowrap}
+.chip.hit{border-color:color-mix(in srgb,var(--blue) 45%,transparent);color:var(--blue);background:var(--blueSoft)}
+.fsel{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+select{font:inherit;font-size:14px;border:1px solid var(--rule);border-radius:6px;padding:6px 8px;background:var(--bg);color:var(--ink);max-width:100%}
+.result{background:var(--bg);border:1px solid var(--rule);border-radius:10px;padding:18px 20px;display:grid;align-content:start;gap:14px}
+.big{font-size:clamp(48px,7vw,76px);font-weight:700;line-height:1;letter-spacing:-.03em;color:var(--blue)}
+.big small{font-size:.4em;color:var(--mute);font-weight:600;margin-left:4px}
+.meter{height:10px;border-radius:5px;background:var(--redSoft);overflow:hidden;display:flex}
+.meter i{display:block;height:100%}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px;margin:0}
+.facts div{border-top:1px solid var(--rule);padding-top:8px}
+.facts dt{font-size:13px;color:var(--mute)}
+.facts dd{margin:0;font-weight:700;font-size:20px;font-variant-numeric:tabular-nums}
+.warn{color:var(--red)}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:28px;align-items:start}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.tabs button{min-height:36px;padding:6px 12px;font-size:14px;background:transparent;color:var(--ink);border-color:var(--rule)}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{font-size:13px;color:var(--mute);font-weight:600;text-align:left;border-bottom:2px solid var(--ink);padding:8px 6px;white-space:nowrap}
+td{border-bottom:1px solid var(--rule);padding:7px 6px;vertical-align:middle}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.in{color:var(--blue)}
+tr.un td{background:var(--redSoft)}
+.badge{display:inline-block;margin:1px 0;font-size:12px;border-radius:4px;padding:2px 6px;white-space:nowrap;border:1px solid var(--rule);color:var(--mute)}
+.b-vendor{color:var(--blue);border-color:color-mix(in srgb,var(--blue) 40%,transparent)}
+.b-none{color:var(--red);border-color:var(--red)}
+.b-xfer{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 50%,transparent)}
+.cp{font-weight:600}
+.memo{color:var(--mute);font-size:13px}
+td select{font-size:13px;padding:4px 6px;width:100%;min-width:150px}
+.side{display:grid;gap:22px}
+.panel{border:1px solid var(--rule);border-radius:10px;padding:14px 16px}
+.panel p{margin:0 0 10px;color:var(--mute);font-size:13px}
+.sums div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;font-size:13px;padding:4px 0}
+.sums .bar{grid-column:1/-1;height:6px;background:var(--soft);border-radius:3px;overflow:hidden}
+.sums .bar i{display:block;height:100%;background:var(--ink)}
+.sums .bar i.in{background:var(--blue)}
+.toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;font-size:14px;max-width:min(560px,92vw);box-shadow:0 4px 14px rgba(0,0,0,.18)}
+.queue th,.queue td{font-size:13px}
+.how{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px}
+.how div{border-top:2px solid var(--ink);padding-top:10px}
+.how h3{margin:0 0 6px;font-size:15px}
+.how p{margin:0;color:var(--mute);font-size:14px}
+.note{font-size:13px;color:var(--mute)}
+.empty{padding:40px 10px;text-align:center;color:var(--mute)}
+@media(max-width:900px){.strip,.main{grid-template-columns:minmax(0,1fr)}.fcard::after{display:none}}
+@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--rule)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 2px}.stack td::before{content:attr(data-l);color:var(--mute);font-size:12px;flex:none}.stack td select{min-width:0;width:auto;max-width:65%}.stack td:empty{display:none}.fcard{grid-template-columns:minmax(0,1fr)}.chip{white-space:normal}}
+</style>
+
+<header class="band"><div class="wrap">
+  <div class="top">
+    <div>
+      <h1>통장 내역 → 희망이음 자동 분류</h1>
+      <p class="lede">은행마다 다른 거래내역 엑셀을 하나의 장부 형식으로 바꾸고, 거래처와 규칙으로 계정과목(관·항·목)을 붙인 뒤 희망이음 입력 대기열로 정리합니다.</p>
+    </div>
+    <div class="btns">
+      <button id="sampleBtn" type="button">샘플 은행 3곳 불러오기</button>
+      <label class="file">엑셀 직접 올리기<input id="fileIn" type="file" accept=".xlsx,.xls,.csv" multiple></label>
+      <button id="resetBtn" class="ghost" type="button">초기화</button>
+    </div>
+  </div>
+  <ol class="steps"><li><b>1</b>은행 엑셀 업로드</li><li><b>2</b>형식 자동 인식·표준화</li><li><b>3</b>계정과목 자동 분류</li><li><b>4</b>희망이음 입력 대기열</li></ol>
+</div></header>
+
+<section class="band intake"><div class="wrap strip">
+  <div><h2>올린 통장 <span class="note" id="fileCount"></span></h2><div class="files" id="files"></div></div>
+  <div class="result" id="result"></div>
+</div></section>
+
+<section class="band"><div class="wrap main">
+  <div>
+    <h2>표준 장부</h2>
+    <div class="tabs" id="tabs"></div>
+    <div class="scroll"><table class="stack" id="ledger"></table></div>
+  </div>
+  <aside class="side">
+    <div class="panel"><h2>거래처 학습</h2><p>표에서 계정과목을 고치면 그 거래처가 여기에 저장되고, 같은 거래처의 다른 거래에도 바로 적용됩니다.</p><div class="scroll"><table id="vendors"></table></div></div>
+    <div class="panel"><h2>목별 합계</h2><div class="sums" id="sums"></div></div>
+  </aside>
+</div></section>
+
+<section class="band intake"><div class="wrap">
+  <div class="top" style="margin-bottom:12px"><h2 style="margin:0">희망이음 입력 대기열 <span class="note" id="qCount"></span></h2><button id="exportBtn" class="ghost" type="button">대기열 엑셀로 내려받기</button></div>
+  <div class="scroll"><table class="queue stack" id="queue"></table></div>
+  <p class="note" id="exportNote">미분류 거래는 대기열에 들어가지 않습니다. 내려받기는 브라우저 환경에 따라 막힐 수 있습니다.</p>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>이 데모가 보여 주는 것</h2>
+  <div class="how">
+    <div><h3>은행별 형식 자동 인식</h3><p>제목 줄 위치, 열 이름, 날짜·금액 표기가 달라도 머리글을 찾아 일자·입금·출금·잔액·거래처·적요로 맞춥니다. 새 은행은 열 이름 사전에 한 줄 추가하면 됩니다.</p></div>
+    <div><h3>분류 우선순위</h3><p>거래처 대장 → 키워드 규칙 → 계좌 용도(후원금 전용계좌 입금은 후원금) 순서로 적용하고, 근거를 거래마다 표시합니다. 남는 거래만 사람이 고릅니다.</p></div>
+    <div><h3>이중 입력 방지</h3><p>법인 통장과 시설 통장 사이의 같은 날·같은 금액 거래는 내부이체로 묶어 보여 주고, 잔액이 이어지지 않는 줄은 경고합니다.</p></div>
+  </div>
+  <p class="note" style="margin-top:18px">샘플 거래내역은 시연용으로 만든 가상 데이터입니다. 계정과목은 사회복지시설 재무·회계 규칙의 관·항·목 체계를 따른 예시이며, 실제 적용 시 기관의 예산과목표로 교체합니다.</p>
+</div></section>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const won=n=>n?n.toLocaleString('ko-KR'):'';
+
+// 계정과목 (관/항/목) — side: in=세입, out=세출
+const ACCTS=[
+ ['IN_SUB','in','보조금수입','보조금','시군구보조금',['보조금','구청','시청','군청']],
+ ['IN_DES','in','후원금수입','후원금','지정후원금',['지정후원']],
+ ['IN_NON','in','후원금수입','후원금','비지정후원금',['후원','CMS']],
+ ['IN_TRF','in','전입금','전입금','법인전입금',['전입']],
+ ['IN_FEE','in','사업수입','사업수입','이용료수입',['이용료','프로그램비']],
+ ['IN_RENT','in','재산수입','재산수입','임대료수입',['임대료']],
+ ['IN_INT','in','잡수입','잡수입','기타예금이자수입',['이자']],
+ ['OUT_PAY','out','사무비','인건비','급여',['급여','월급']],
+ ['OUT_INS','out','사무비','인건비','사회보험부담비용',['건강보험','국민연금','고용보험','근로복지공단','4대보험','사회보험']],
+ ['OUT_MEET','out','사무비','업무추진비','회의비',['회의','다과']],
+ ['OUT_UTIL','out','사무비','운영비','공공요금',['한국전력','전기요금','KT','인터넷','도시가스','가스요금','수도']],
+ ['OUT_SUP','out','사무비','운영비','수용비및수수료',['수수료','사무용품','문구']],
+ ['OUT_TAX','out','사무비','운영비','제세공과금',['협회비','지방세','자동차세','화재보험']],
+ ['OUT_CAR','out','사무비','운영비','차량비',['주유','하이패스']],
+ ['OUT_FAC','out','재산조성비','시설비','시설장비유지비',['수리','보수','설비']],
+ ['OUT_PRG','out','사업비','운영비','프로그램사업비',['강사료','프로그램','재료비']],
+ ['OUT_FOOD','out','사업비','운영비','생계비',['식자재','급식']],
+ ['OUT_EDU','out','사업비','운영비','교육비',['장학']],
+ ['OUT_XFER','out','전출금','전출금','시설전출금',['전출']],
+ ['OUT_ETC','out','잡지출','잡지출','잡지출',[]]
+].map(([code,side,gwan,hang,mok,kws])=>({code,side,gwan,hang,mok,kws}));
+const A=Object.fromEntries(ACCTS.map(a=>[a.code,a]));
+
+// 은행 엑셀 머리글 사전
+const COLS={
+ date:['거래일시','거래일자','거래일','일자'],
+ time:['거래시간','시간'],
+ out:['출금액','출금(원)','출금금액','찾으신금액','출금'],
+ inn:['입금액','입금(원)','입금금액','맡기신금액','입금'],
+ bal:['잔액','잔액(원)','거래후잔액','거래 후 잔액'],
+ cp:['보낸분/받는분','내용','거래기록사항','의뢰인/수취인'],
+ memo:['송금메모','거래내용','적요','메모']
+};
+const norm=s=>String(s??'').replace(/\s/g,'');
+function detectBank(h){const j=h.join('|');if(j.includes('보낸분/받는분'))return'KB국민은행';if(j.includes('거래기록사항'))return'NH농협은행';if(j.includes('거래시간')&&j.includes('내용'))return'신한은행';return'기타 은행'}
+
+function parseSheet(aoa,fileName){
+  let hi=-1,map={};
+  for(let r=0;r<Math.min(aoa.length,20);r++){
+    const row=aoa[r].map(norm);const m={};let hit=0;
+    for(const k in COLS){for(const syn of COLS[k]){const i=row.indexOf(norm(syn));if(i>=0){m[k]=i;hit++;break}}}
+    if(hit>=4&&m.date!=null&&(m.out!=null||m.inn!=null)){hi=r;map=m;break}
+  }
+  if(hi<0)return{error:'머리글(거래일자·입금·출금 등)을 찾지 못했습니다.',name:fileName};
+  const header=aoa[hi].map(c=>String(c??'').trim()).filter(Boolean);
+  const amt=v=>{const n=Number(String(v??'').replace(/[^0-9.-]/g,''));return isFinite(n)?n:0};
+  const rows=[];
+  for(const r of aoa.slice(hi+1)){
+    const d=String(r[map.date]??'').replace(/\D/g,'');
+    if(d.length<8)continue;
+    const date=`${d.slice(0,4)}-${d.slice(4,6)}-${d.slice(6,8)}`;
+    const o=amt(r[map.out]),i=amt(r[map.inn]);if(!o&&!i)continue;
+    rows.push({date,dir:i?'in':'out',amt:i||o,bal:map.bal!=null?amt(r[map.bal]):null,cp:String(r[map.cp]??'').trim(),memo:String(r[map.memo]??'').trim()});
+  }
+  return{name:fileName,bank:detectBank(header),header,used:Object.values(map).map(i=>String(aoa[hi][i]).trim()),rows};
+}
+
+// ---------- 샘플 데이터 (가상) ----------
+const SAMPLE=[
+ {file:'KB_거래내역_202611.xlsx',kind:'kb',acct:'시설 운영통장 ***1021',book:'시설회계',use:'일반',open:12400000,tx:[
+  ['20261102','in',18500000,'강남구청','11월 운영보조금'],['20261103','in',5000000,'한빛복지재단','법인전입금'],
+  ['20261105','out',186400,'한국전력공사','전기요금'],['20261105','out',66000,'KT','인터넷요금'],
+  ['20261110','out',8940000,'급여이체(6명)','11월 급여'],['20261110','out',1123560,'국민건강보험공단','사회보험료'],
+  ['20261112','out',412000,'푸른식자재','급식 식자재'],['20261114','out',350000,'김하늘','미술 프로그램 강사료'],
+  ['20261117','out',78300,'오피스마켓','사무용품'],['20261118','out',150000,'이도윤',''],
+  ['20261120','out',95000,'GS칼텍스','차량 주유'],['20261125','out',230000,'한빛설비','보일러 수리'],
+  ['20261126','out',60000,'카페모아','운영위원회 다과'],['20261128','out',42000,'서울도시가스','가스요금'],
+  ['20261130','in',3412,'','예금이자']]},
+ {file:'신한_후원금계좌_2611.xlsx',kind:'sh',acct:'후원금 전용 ***7730',book:'시설회계',use:'후원금',open:3200000,tx:[
+  ['20261101','in',30000,'박서연','CMS후원'],['20261101','in',50000,'최민준','CMS후원'],
+  ['20261105','in',1000000,'(주)다온테크','지정후원 아동장학'],['20261108','in',20000,'정우진',''],
+  ['20261115','out',600000,'장학금 지급','지정후원 장학금'],['20261120','in',100000,'한나교회','정기후원'],
+  ['20261121','out',500,'','타행이체수수료']]},
+ {file:'NH_법인통장.xlsx',kind:'nh',acct:'법인 통장 ***5512',book:'법인회계',use:'일반',open:52000000,tx:[
+  ['20261103','out',5000000,'한빛지역아동센터','시설전출'],['20261110','in',1250000,'김OO','건물 임대료'],
+  ['20261115','out',330000,'바른세무회계','기장 수수료'],['20261120','out',88000,'사회복지협의회','협회비'],
+  ['20261130','in',21880,'','예금결산이자']]}
+];
+function sampleAoa(s){
+  let bal=s.open;const f=d=>`${d.slice(0,4)}.${d.slice(4,6)}.${d.slice(6)}`;
+  const lines=s.tx.map(([d,dir,a,cp,m],k)=>{bal+=dir==='in'?a:-a;const t=`${String(9+k%8).padStart(2,'0')}:${String(10+k*7%50).padStart(2,'0')}`;return{d,dir,a,cp,m,bal,t}});
+  if(s.kind==='kb')return[['거래내역조회'],['계좌번호','***-**-1021'],['조회기간','2026.11.01 ~ 2026.11.30'],[],['거래일시','적요','보낸분/받는분','송금메모','출금액','입금액','잔액','거래점'],...lines.map(x=>[`${f(x.d)} ${x.t}:00`,x.dir==='in'?'타행입금':'인터넷출금',x.cp,x.m,x.dir==='out'?x.a:0,x.dir==='in'?x.a:0,x.bal,'역삼동'])];
+  if(s.kind==='sh')return[['신한은행 거래내역'],['조회일시: 2026-12-01'],['거래일자','거래시간','적요','출금(원)','입금(원)','내용','잔액(원)','거래점명'],...lines.map(x=>[`${x.d.slice(0,4)}-${x.d.slice(4,6)}-${x.d.slice(6)}`,x.t,x.m,x.dir==='out'?won(x.a):'',x.dir==='in'?won(x.a):'',x.cp,won(x.bal),'강남중앙'])];
+  return[['거래일자','출금금액','입금금액','거래후잔액','거래내용','거래기록사항','거래점'],...lines.map(x=>[x.d,x.dir==='out'?x.a:0,x.dir==='in'?x.a:0,x.bal,x.m,x.cp,'강남'])];
+}
+
+// ---------- 상태 ----------
+let files=[],vendors=[],overrides={},filter='all',toastT;
+const vendorSeed=[{name:'국민건강보험공단',code:'OUT_INS'},{name:'한국전력공사',code:'OUT_UTIL'}];
+
+function addParsed(p,meta){
+  if(p.error){toast(`${p.name}: ${p.error}`);return}
+  files.push({...p,acct:meta?.acct||p.name.replace(/\.\w+$/,''),book:meta?.book||'시설회계',use:meta?.use||'일반',open:meta?.open??null});
+}
+function loadSample(){
+  files=[];overrides={};vendors=vendorSeed.map(v=>({...v}));
+  for(const s of SAMPLE){
+    const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(sampleAoa(s)),'Sheet1');
+    const bin=XLSX.write(wb,{type:'array',bookType:'xlsx'});
+    const back=XLSX.read(bin,{type:'array'});
+    addParsed(parseSheet(XLSX.utils.sheet_to_json(back.Sheets[back.SheetNames[0]],{header:1,raw:false,defval:''}),s.file),s);
+  }
+  render();
+}
+
+function classify(t,f){
+  const o=overrides[t.id];if(o)return{code:o,by:'직접 선택'};
+  const v=vendors.find(v=>t.cp&&norm(t.cp)===norm(v.name)&&A[v.code].side===t.dir);
+  if(v)return{code:v.code,by:'거래처'};
+  const text=t.cp+' '+t.memo;
+  for(const a of ACCTS){if(a.side!==t.dir)continue;const k=a.kws.find(k=>text.includes(k));if(k)return{code:a.code,by:`규칙: ${k}`}}
+  if(f.use==='후원금'&&t.dir==='in')return{code:'IN_NON',by:'후원금 계좌'};
+  return{code:null,by:'미분류'};
+}
+
+function compute(){
+  const all=[];
+  files.forEach((f,fi)=>{let prev=null;f.rows.forEach((r,ri)=>{
+    const t={...r,id:`${fi}-${ri}`,fi,acct:f.acct,book:f.book};
+    if(prev!=null&&t.bal!=null&&prev+(t.dir==='in'?t.amt:-t.amt)!==t.bal)t.balErr=true;
+    prev=t.bal;Object.assign(t,classify(t,f));all.push(t)})});
+  for(const a of all)for(const b of all)if(a.fi<b.fi&&a.date===b.date&&a.amt===b.amt&&a.dir!==b.dir){a.xfer=b.acct;b.xfer=a.acct}
+  return all.sort((a,b)=>a.date.localeCompare(b.date)||a.fi-b.fi);
+}
+
+const acctOptions=(t)=>`<option value="">미분류 — 선택</option>`+ACCTS.filter(a=>a.side===t.dir).map(a=>`<option value="${a.code}"${a.code===t.code?' selected':''}>${esc(a.hang+' › '+a.mok)}</option>`).join('');
+
+function render(){
+  const tx=compute();const n=tx.length,ok=tx.filter(t=>t.code).length,un=n-ok;
+  const xf=tx.filter(t=>t.xfer).length/2,be=tx.filter(t=>t.balErr).length;
+  $('#fileCount').textContent=files.length?`${files.length}개`:'';
+  $('#files').innerHTML=files.length?files.map((f,i)=>`<div class="fcard"><div><div class="fname">${esc(f.bank)} · ${esc(f.acct)}</div><div class="fmeta">${esc(f.name)} · ${f.rows.length}건 인식</div></div>
+   <div class="fsel"><select data-f="${i}" data-k="book" aria-label="회계구분">${['시설회계','법인회계'].map(o=>`<option${o===f.book?' selected':''}>${o}</option>`).join('')}</select><select data-f="${i}" data-k="use" aria-label="계좌 용도">${['일반','후원금'].map(o=>`<option${o===f.use?' selected':''}>${o}</option>`).join('')}</select></div>
+   <div class="chips">${f.header.map(h=>`<span class="chip${f.used.includes(h)?' hit':''}">${esc(h)}</span>`).join('')}</div></div>`).join(''):`<div class="fcard empty" style="display:block">샘플을 불러오거나 은행 엑셀을 올려 주세요.</div>`;
+  const pct=n?Math.round(ok/n*100):0;
+  $('#result').innerHTML=`<div><div class="fmeta">자동 분류율</div><div class="big">${pct}<small>%</small></div></div>
+   <div class="meter" aria-hidden="true"><i style="width:${pct}%;background:var(--blue)"></i></div>
+   <dl class="facts"><div><dt>표준화된 거래</dt><dd>${n}건</dd></div><div><dt>사람이 고를 거래</dt><dd class="${un?'warn':''}">${un}건</dd></div>
+   <div><dt>내부이체로 묶음</dt><dd>${xf}쌍</dd></div><div><dt>잔액 불일치</dt><dd class="${be?'warn':''}">${be}줄</dd></div></dl>`;
+  const tabs=[['all','전체',n],['un','미분류',un],['in','세입',tx.filter(t=>t.dir==='in').length],['out','세출',tx.filter(t=>t.dir==='out').length]];
+  $('#tabs').innerHTML=tabs.map(([k,l,c])=>`<button type="button" data-tab="${k}" aria-pressed="${k===filter}">${l} ${c}</button>`).join('');
+  const rows=tx.filter(t=>filter==='all'||(filter==='un'?!t.code:t.dir===filter));
+  $('#ledger').innerHTML=`<thead><tr><th>일자</th><th>계좌</th><th>거래처 · 적요</th><th class="num">입금</th><th class="num">출금</th><th>계정과목</th><th>근거</th></tr></thead><tbody>`+
+   (rows.length?rows.map(t=>`<tr class="${t.code?'':'un'}"><td data-l="일자" style="white-space:nowrap">${t.date.slice(5).replace('-','.')}</td><td data-l="계좌" class="memo">${esc(t.acct)}</td>
+   <td data-l="거래처"><span class="cp">${esc(t.cp||'—')}</span> <span class="memo">${esc(t.memo)}</span></td>
+   <td data-l="입금" class="num in">${t.dir==='in'?won(t.amt):''}</td><td data-l="출금" class="num">${t.dir==='out'?won(t.amt):''}</td>
+   <td data-l="계정과목"><select data-t="${t.id}" aria-label="계정과목">${acctOptions(t)}</select></td>
+   <td data-l="근거"><span class="badge ${t.code?(t.by==='거래처'||t.by==='직접 선택'?'b-vendor':''):'b-none'}">${esc(t.by)}</span>${t.xfer?` <span class="badge b-xfer" title="${esc(t.xfer)}">내부이체</span>`:''}${t.balErr?' <span class="badge b-none">잔액 확인</span>':''}</td></tr>`).join(''):`<tr><td colspan="7" class="empty">${n?'이 조건의 거래가 없습니다.':'아직 거래가 없습니다.'}</td></tr>`)+'</tbody>';
+  $('#vendors').innerHTML=vendors.length?`<thead><tr><th>거래처</th><th>목</th><th></th></tr></thead><tbody>`+vendors.map((v,i)=>`<tr><td>${esc(v.name)}</td><td>${esc(A[v.code].mok)}</td><td><button type="button" class="ghost" data-del="${i}" style="min-height:30px;padding:2px 8px;font-size:12px">삭제</button></td></tr>`).join('')+'</tbody>':`<tbody><tr><td class="note">아직 없습니다.</td></tr></tbody>`;
+  const sum={};tx.filter(t=>t.code).forEach(t=>{sum[t.code]=(sum[t.code]||0)+t.amt});
+  const keys=Object.keys(sum).sort((a,b)=>sum[b]-sum[a]),max=Math.max(1,...Object.values(sum));
+  $('#sums').innerHTML=keys.length?keys.map(k=>`<div><span>${A[k].side==='in'?'세입':'세출'} · ${esc(A[k].mok)}</span><span class="num">${won(sum[k])}</span><span class="bar"><i class="${A[k].side==='in'?'in':''}" style="width:${sum[k]/max*100}%"></i></span></div>`).join(''):'<p>분류된 거래가 없습니다.</p>';
+  const q=queue(tx);$('#qCount').textContent=`${q.length}건`;
+  $('#queue').innerHTML=`<thead><tr><th>회계</th><th>일자</th><th>구분</th><th>관</th><th>항</th><th>목</th><th class="num">금액</th><th>적요</th><th>거래처</th></tr></thead><tbody>`+(q.length?q.map(r=>`<tr><td data-l="회계">${esc(r.회계구분)}</td><td data-l="일자" style="white-space:nowrap">${r.일자}</td><td data-l="구분">${r.구분}</td><td data-l="관">${esc(r.관)}</td><td data-l="항">${esc(r.항)}</td><td data-l="목">${esc(r.목)}</td><td data-l="금액" class="num">${won(r.금액)}</td><td data-l="적요">${esc(r.적요)}</td><td data-l="거래처">${esc(r.거래처)}</td></tr>`).join(''):`<tr><td colspan="9" class="empty">분류된 거래가 생기면 여기에 쌓입니다.</td></tr>`)+'</tbody>';
+}
+function queue(tx){return tx.filter(t=>t.code).map(t=>({회계구분:t.book,일자:t.date,구분:t.dir==='in'?'세입':'세출',관:A[t.code].gwan,항:A[t.code].hang,목:A[t.code].mok,금액:t.amt,적요:t.memo||t.cp,거래처:t.cp,계좌:t.acct}))}
+
+function toast(msg){const el=$('#toast');el.textContent=msg;el.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>el.hidden=true,3600)}
+
+document.addEventListener('change',e=>{
+  const s=e.target;
+  if(s.dataset.f){files[+s.dataset.f][s.dataset.k]=s.value;render();return}
+  if(s.dataset.t){
+    const t=compute().find(x=>x.id===s.dataset.t);if(!t)return;
+    if(!s.value){overrides[t.id]=undefined;render();return}
+    if(t.cp){vendors=vendors.filter(v=>norm(v.name)!==norm(t.cp));vendors.push({name:t.cp,code:s.value});
+      const same=compute().filter(x=>x.cp===t.cp).length;toast(`‘${t.cp}’을(를) ${A[s.value].mok}(으)로 학습했습니다. 같은 거래처 ${same}건에 적용됩니다.`)}
+    else overrides[t.id]=s.value;
+    render();
+  }
+  if(s.id==='fileIn'){
+    const list=[...s.files];let done=0;
+    list.forEach(file=>{const rd=new FileReader();rd.onload=ev=>{
+      try{const wb=XLSX.read(ev.target.result,{type:'array'});addParsed(parseSheet(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:false,defval:''}),file.name))}
+      catch(err){toast(`${file.name}: 읽을 수 없는 파일입니다.`)}
+      if(++done===list.length){render();s.value=''}};rd.readAsArrayBuffer(file)});
+  }
+});
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.tab){filter=b.dataset.tab;render()}
+  else if(b.dataset.del!=null){vendors.splice(+b.dataset.del,1);render()}
+  else if(b.id==='sampleBtn')loadSample();
+  else if(b.id==='resetBtn'){files=[];vendors=[];overrides={};filter='all';render()}
+  else if(b.id==='exportBtn'){
+    const q=queue(compute());if(!q.length){toast('대기열이 비어 있습니다.');return}
+    try{const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(q),'희망이음_입력대기');XLSX.writeFile(wb,'희망이음_입력대기열.xlsx');toast('엑셀 내려받기를 요청했습니다.')}
+    catch(err){toast('이 화면에서는 내려받기가 막혀 있습니다.')}
+  }
+});
+
+if(window.XLSX)loadSample();else{render();$('#files').innerHTML='<div class="fcard empty" style="display:block">엑셀 라이브러리를 불러오지 못했습니다. 새로고침해 주세요.</div>'}
+}
+</script>
+
